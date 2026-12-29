@@ -1,0 +1,50 @@
+# Gold trend-following baseline. Rules only, no machine learning.
+symbol: "GOLD#"           # broker's name for gold (GOLD# at XM). Keep the quotes: # starts a comment
+terminal_path: ""         # full path to terminal64.exe if you have several terminals; "" = MT5 decides
+mode: demo                # demo | live. live also needs a passed backtest and an environment variable (README)
+dry_run: true             # true = only log what it would do, never send an order
+magic: 20261229           # tags this bot's trades so it ignores all your others
+poll_seconds: 5
+
+strategy:
+  trend_days: 200         # only buy above this daily average
+  breakout_days: 20       # entry A: 4-hour close above the high of the last 20 completed days
+  use_breakout: true
+  pullback_fast: 20       # entry B: dip between the 20 and 50 averages (4-hour), then close back above the 20
+  pullback_slow: 50
+  use_pullback: true
+  allow_short: false      # false = stay out below the 200-day average; true = mirror the rules for shorts
+  atr_period: 14
+  stop_atr: 2.5           # initial stop distance
+  trail_atr: 3.0          # trailing stop distance from the best price since entry; no profit target
+
+risk:
+  risk_per_trade_pct: 0.5     # % of equity lost if the initial stop is hit (max 1)
+  max_leverage: 5.0           # position value can never exceed this x equity
+  max_lots: 1.0
+  max_daily_loss_pct: 2.0     # closed + floating; no new trades that day beyond this
+  max_consecutive_losses: 3   # no new trades that day after this many losses in a row
+  max_drawdown_pct: 10.0      # from peak equity: writes HALT, no new trades until you delete the file
+  max_trades_per_day: 2
+  max_spread: 1.0             # in price units ($ per ounce)
+  entry_window_min: 90        # skip a signal that could not be filled this soon after the bar opened
+
+news:
+  events_file: news/events.csv   # you fill this in; orders are refused when it has no upcoming events
+  before_min: 240
+  after_min: 60
+
+backtest:                 # ASSUMPTIONS: replace with your broker's real numbers (python bot.py --check)
+  start_balance: 100000
+  contract_size: 100      # ounces per lot
+  volume_step: 0.01
+  volume_min: 0.01
+  spread: 0.40            # $ per ounce
+  slippage: 0.10          # $ per ounce, each side
+  swap_long_pct_year: 6.0   # overnight fee, % of position value per year
+  swap_short_pct_year: 1.0
+
+validation:               # fixed before seeing any result. Do not loosen these to force a pass.
+  holdout_frac: 0.3
+  min_trades: 100
+  min_avg_R: 0.05
