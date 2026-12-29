@@ -1,0 +1,53 @@
+# Gold (XAUUSD) trend-following baseline.
+symbol: XAUUSD            # your broker may call it GOLD, XAUUSDm, ... (check Market Watch in MT5)
+timeframe: H4             # bar used for entries and stop updates: M30 | H1 | H4 (trend is always daily)
+mode: demo                # demo | live (live also needs env GOLDBOT_CONFIRM_LIVE=I_ACCEPT_THE_RISK)
+dry_run: true             # true = log decisions only, never send orders
+magic: 20260101           # tags this bot's orders so it ignores your other trades
+poll_seconds: 5
+max_entry_delay_min: 90   # skip an entry if the bot sees the new bar later than this (e.g. PC was asleep)
+deviation_points: 50      # max slippage accepted on market orders
+
+strategy:                 # changing anything here requires re-running backtest.py
+  trend_days: 200         # longs only above this daily average, shorts only below it
+  breakout_days: 20       # enter when a bar closes beyond the high/low of the last N completed days
+  atr_days: 14            # DAILY average true range
+  stop_atr: 2.5           # initial stop distance
+  trail_atr: 3.0          # trailing stop distance from the best price since entry
+  allow_short: true
+  cooldown_bars: 6        # bars to wait after an exit
+  no_new_trades_friday_hour: 20   # broker server time (24 = off)
+
+risk:
+  risk_per_trade_pct: 0.5     # % of balance lost if the initial stop is hit (hard max 2)
+  max_daily_loss_pct: 2.0     # no new trades today beyond this (realized + floating)
+  max_consecutive_losses: 3   # no new trades today after this many losses in a row
+  max_drawdown_pct: 10.0      # from peak equity: closes the bot's positions and writes a HALT file
+  max_open_positions: 1
+  max_trades_per_day: 2
+  max_spread_price: 0.80      # $ per oz
+  max_lots: 1.0
+
+news:                         # can only block entries
+  enabled: true               # orders are refused while news/events.csv has no upcoming events
+  events_file: news/events.csv
+  blackout_before_min: 30
+  blackout_after_min: 30
+
+backtest:                     # ASSUMPTIONS: replace with your broker's real numbers
+  initial_balance: 10000
+  history_bars: 30000         # pulled by --mt5; set MT5 Options > Charts > Max bars at least this high
+  spread_price: 0.35          # $ per oz
+  slippage_price: 0.10        # $ per oz, on each side
+  commission_per_lot: 7.0     # round trip, account currency
+  swap_long_pct_year: 6.0     # overnight cost, % of position value per year (negative = you are paid)
+  swap_short_pct_year: 1.0
+  contract_oz: 100            # ounces per lot
+  volume_min: 0.01
+  volume_step: 0.01
+
+validation:                   # must pass before the bot may send orders; don't lower these to force a pass
+  folds: 5
+  min_trades: 100
+  min_avg_R: 0.05             # average result per trade, in multiples of the amount risked, after costs
+  min_positive_fold_frac: 0.6
