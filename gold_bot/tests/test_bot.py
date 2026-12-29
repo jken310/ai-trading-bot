@@ -124,7 +124,7 @@ class FakeClient:
     def __init__(self, demo=True, equity=100000.0, spread=0.3, positions=()):
         self.demo, self.equity, self.spread, self.pos = demo, equity, spread, list(positions)
         self.login, self.bar, self.minutes = 1, BAR, 1
-        self.opened, self.closed, self.moved = [], [], []
+        self.opened, self.closed, self.moved, self.last_exit = [], [], [], 0
         self.df = bars([(2000, 2010, 1990, 2000)] * 60, start=BAR - pd.Timedelta(hours=240))
 
     def connect(self): pass
@@ -139,7 +139,7 @@ class FakeClient:
     def loss_per_lot(self, side, price, dist): return dist * 100
     def positions(self): return self.pos
     def side_of(self, p): return p.side
-    def today(self, now): return {"pnl": 0.0, "entries": 0, "consec_losses": 0}
+    def today(self, now): return {"pnl": 0.0, "entries": 0, "consec_losses": 0, "last_exit": self.last_exit}
     def open(self, side, lots, stop): self.opened.append((side, lots, stop)); return True
     def close(self, p): self.closed.append(p.ticket); return True
     def move_stop(self, p, stop): self.moved.append((p.ticket, stop)); return True
@@ -249,6 +249,20 @@ class TestBot(unittest.TestCase):
         cl = FakeClient(positions=[p])
         self.make(cl).manage(cl.df, 1.0)  # stop would be 2007, bid is 2000
         self.assertEqual((cl.closed, cl.moved), ([5], []))
+
+    def test_no_reentry_in_the_candle_a_trade_closed(self):
+        for hours, want in ((4, 0), (3, 1)):  # stopped out just after this candle opened / during the previous one
+            cl = FakeClient()
+            cl.last_exit = int((BAR + pd.Timedelta(hours=hours, seconds=5)).timestamp())
+            self.signal_cycle(self.make(cl), cl)
+            self.assertEqual(len(cl.opened), want)
+
+    def test_no_reentry_after_the_bot_closes_at_the_open(self):
+        cl = FakeClient()
+        b = self.make(cl)
+        b.closed_at = BAR + pd.Timedelta(hours=4, seconds=1)
+        self.signal_cycle(b, cl)
+        self.assertEqual(cl.opened, [])
 
     def test_new_trade_ignores_highs_from_before_it_opened(self):
         p = NS(ticket=5, side=1, price_open=2000, sl=1975, time=int((BAR + pd.Timedelta(minutes=1)).timestamp()))
