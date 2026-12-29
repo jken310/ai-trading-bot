@@ -1,0 +1,3 @@
+# Your list of US inflation (CPI), jobs (NFP) and Fed announcements. Times in UTC. Format example, not a real event:
+# 2030-01-15T13:30:00Z,US CPI
+time_utc,title
