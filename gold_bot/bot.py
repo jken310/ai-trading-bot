@@ -31,7 +31,7 @@ class GoldBot:
         self.login = self.cl.account().login
         self.guard()
         self.events = self.load_news()
-        self.bar, self.pending = None, None
+        self.bar, self.pending, self.closed_at = None, None, None
         try:
             self.state = json.loads((base / "state.json").read_text())
         except (OSError, ValueError):
@@ -115,6 +115,8 @@ class GoldBot:
             logging.log(logging.INFO if self.cl.ok(res) else logging.ERROR, "%s: %s -> %s", p.ticket, act, res)
             if not self.cl.ok(res):
                 raise RuntimeError("stop update failed")  # cycle() retries on the next pass
+            if crossed:
+                self.closed_at = self.ts(t.time)
 
     @staticmethod
     def ts(seconds):
@@ -134,6 +136,9 @@ class GoldBot:
         if not self.cfg["dry_run"] and not news.upcoming(self.events, self.now_utc()):
             return "none", "news calendar has run out; update news/events.csv", False
         day = cl.today(t.time)
+        exits = [x for x in (self.closed_at, self.ts(day["last_exit"]) if day["last_exit"] else None) if x]
+        if exits and max(exits) >= sig["bar_open"]:
+            return "none", "a trade closed in this candle; the backtest waits for the next one", False
         ok, why = risk.can_trade(r, equity=acct.equity, day_pnl=day["pnl"] + sum(p.profit + p.swap for p in positions),
                                  open_positions=len(positions), trades_today=day["entries"],
                                  consec_losses=day["consec_losses"], halted=self.halted())

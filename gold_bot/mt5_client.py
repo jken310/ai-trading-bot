@@ -113,7 +113,8 @@ class MT5Client:
             if x >= 0:
                 break
             streak += 1
-        return {"pnl": sum(net), "entries": sum(d.entry == mt5.DEAL_ENTRY_IN for d in day), "consec_losses": streak}
+        return {"pnl": sum(net), "entries": sum(d.entry == mt5.DEAL_ENTRY_IN for d in day), "consec_losses": streak,
+                "last_exit": max((d.time for d in day if d.entry != mt5.DEAL_ENTRY_IN), default=0)}
 
     # ---- orders ----
     def _filling(self):
