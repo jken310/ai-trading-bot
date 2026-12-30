@@ -16,6 +16,27 @@ This is a test bed, not a promise of profit. Most retail traders lose money on l
 The PC, MT5 and the bot must all stay running. If the bot is off, the broker still holds each trade's last stop,
 but the stop no longer trails.
 
+## Workstation
+
+`python workstation.py` opens a trading screen in your browser, using the account MT5 is logged in to.
+`python workstation.py --sample` shows it with made-up prices and a pretend account. No MT5 needed.
+
+| Tab | What it does |
+|---|---|
+| Chart | Candles from your broker, EMA/SMA/RSI, trend lines, levels, Fibonacci, boxes, measuring. Drawings are kept per symbol in your browser |
+| Trade assistant | Works out the lot size from your stop and risk, then places market, limit or stop orders after you confirm |
+| Replay | Hides later candles and plays them one by one, with practice trades. Spread and fees are not counted |
+| Scanner | The bot's own rules on every symbol in Market Watch. They were written for gold only |
+| Strategy test | Same as `backtest.py --mt5` |
+| Journal | Same as `journal.py`, refreshed each time you open the tab |
+
+- **Demo accounts only**, whatever `mode` says. With `dry_run: true`, orders are checked but not sent. That setting is shared
+  with the bot: setting it to false lets both of them send orders.
+- Every order needs a stop. Risk is capped at 1% per trade, and `max_leverage`, `max_lots`, `HALT` and the daily loss limit
+  (whole account) apply. News only shows a warning here. The bot's limits on trades per day and losing streaks do not apply.
+- The bot ignores trades you place here and does not trail their stops.
+- It is reachable only from this computer. Close the window or press Ctrl+C to stop it; trades stay at the broker.
+
 ## Trade journal
 
 `python journal.py` reads your closed trades from MT5 and opens a dashboard in your browser: net result, win rate,
