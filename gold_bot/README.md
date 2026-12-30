@@ -16,6 +16,19 @@ This is a test bed, not a promise of profit. Most retail traders lose money on l
 The PC, MT5 and the bot must all stay running. If the bot is off, the broker still holds each trade's last stop,
 but the stop no longer trails.
 
+## Trade journal
+
+`python journal.py` reads your closed trades from MT5 and opens a dashboard in your browser: net result, win rate,
+average win and loss, drawdown, results by month, and every trade. It never sends orders.
+
+- It covers the **whole account**, including trades placed by hand or on your phone. Use the filters to see only this bot.
+- `python journal.py --watch` keeps it up to date every minute until you press Ctrl+C.
+- `python journal.py --sample` shows it with made-up trades. No MT5 needed.
+
+The page is saved as `results/journal.html`. It contains your trading history, so share it with care. Dry-run decisions
+are not trades and do not appear. R is the net result divided by the money at risk at the stop sent with the opening order;
+it is blank if that order had no stop. Trades count once fully closed, on the day they closed (broker server time).
+
 ## Stopping it
 
 - Create a file named `KILL` in this folder: the program stops. Delete it before the next start.

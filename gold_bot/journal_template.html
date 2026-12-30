@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trade journal</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;
+  --border:rgba(11,11,11,.1);--up:#257de0;--down:#ec4647;--warn:#fbb315}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
+  --grid:#303030;--axis:#474747;--border:rgba(255,255,255,.1);--up:#338ced;--down:#eb6263}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 2px}
+.sub{color:var(--ink2);font-size:13px}
+.notice{border:1px solid var(--border);border-left:4px solid var(--warn);background:var(--surface);border-radius:6px;padding:10px 14px;margin-top:14px}
+.filters{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0 16px}
+.filters label{font-size:13px;color:var(--ink2);display:grid;gap:4px}
+select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:7px 10px;min-height:40px}
+:focus-visible{outline:2px solid var(--up);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;min-width:0}
+.top{display:grid;grid-template-columns:minmax(230px,1fr) 3fr;gap:24px;align-items:center}
+.hero{font-size:48px;font-weight:600;line-height:1.1;white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:18px 24px;margin:0}
+.tiles dt{font-size:13px;color:var(--ink2)}.tiles dd{margin:0}.tiles .v{font-size:23px;font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}svg text.lab{fill:var(--ink);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+th{font-weight:500;color:var(--ink2);text-align:left;font-size:13px}
+th,td{padding:7px 10px 7px 0;border-bottom:1px solid var(--grid);white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.n+:not(.n){padding-left:14px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+#tip{position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:7px 10px;font-size:13px;box-shadow:0 3px 12px rgba(0,0,0,.18);display:none;z-index:9}
+#tip b{display:block;font-size:15px}#tip span{color:var(--ink2);display:block}
+#more{margin-top:12px}
+[hidden]{display:none!important}
+@media(max-width:760px){.top,.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:1fr 1fr}.hero{font-size:42px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Trade journal</h1>
+  <div class="sub" id="about"></div>
+  <div class="notice" id="sample" hidden><strong>Sample data.</strong> These trades are made up to show the layout. They say nothing about how the bot performs.</div>
+  <div class="filters">
+    <label>Closed in<select id="days"><option value="0">All time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 365 days</option></select></label>
+    <label>Placed by<select id="source"></select></label>
+    <label>Symbol<select id="symbol"></select></label>
+  </div>
+  <div class="card" id="empty" hidden></div>
+  <div id="results">
+    <section class="card top">
+      <div><div class="sub">Net result after costs</div><div class="hero" id="net"></div><div class="sub" id="count"></div></div>
+      <dl class="tiles" id="tiles"></dl>
+    </section>
+    <section class="card"><h2>Running total</h2><div class="sub" id="cumsub"></div><div id="cum"></div></section>
+    <div class="two">
+      <section class="card"><h2>Drawdown</h2><div class="sub" id="ddsub"></div><div id="dd"></div></section>
+      <section class="card"><h2>Result by month</h2><div class="sub" id="mosub"></div><div id="mo"></div></section>
+    </div>
+  </div>
+  <section class="card" id="opencard" hidden><h2>Open now</h2><div class="sub">Not included in the results above</div><div class="scroll"><table id="open"></table></div></section>
+  <section class="card" id="tradecard"><h2>Closed trades</h2><div class="sub">Newest first, broker server time</div><div class="scroll"><table id="trades"></table></div><button id="more" hidden></button></section>
+</main>
+<div id="tip" role="status"></div>
+<script id="data" type="application/json">__JOURNAL_DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent), $ = id => document.getElementById(id);
+const nf = (v, d) => v.toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const sign = v => v > 0 ? "+" : v < 0 ? "\u2212" : "";
+const money = v => sign(v) + nf(Math.abs(v), 2), short = v => sign(v) + nf(Math.abs(v), Math.abs(v) < 100 ? 2 : 0);
+const day = t => new Date(t * 1000).toLocaleDateString("en-GB", {timeZone: "UTC", day: "numeric", month: "short", year: "numeric"});
+const stamp = t => new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ");
+const month = t => new Date(t * 1000).toISOString().slice(0, 7);
+const monthName = (m, y) => new Date(m + "-01T00:00Z").toLocaleDateString("en-GB", {timeZone: "UTC", month: "short", ...(y && {year: "numeric"})});
+const price = v => v == null ? "\u2013" : nf(v, v < 20 ? 5 : v < 500 ? 3 : 2);
+const color = v => v < 0 ? "var(--down)" : v > 0 ? "var(--up)" : "var(--axis)";
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function S(parent, tag, at, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in at) e.setAttribute(k, at[k]);
+  if (text != null) e.textContent = text;
+  parent.append(e); return e;
+}
+function tip(x, y, value, ...lines) {
+  const t = $("tip"); t.replaceChildren(el("b", value), ...lines.map(l => el("span", l))); t.style.display = "block";
+  const w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(6, Math.min(innerWidth - w - 6, x + 14)) + "px";
+  t.style.top = Math.max(6, y - h - 12) + "px";
+}
+const hide = () => { $("tip").style.display = "none"; };
+
+function ticks(lo, hi, n = 4) {
+  const raw = (hi - lo || 1) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(k => k * p).find(k => k >= raw);
+  const out = []; for (let i = Math.floor(lo / step + 1e-9); i <= Math.ceil(hi / step - 1e-9); i++) out.push(i * step);
+  if (out.length < 2) out.push(out[0] + step);
+  return out;
+}
+function frame(box, h, vals, label) {
+  box.replaceChildren();
+  const W = Math.max(260, box.clientWidth), tk = ticks(Math.min(0, ...vals), Math.max(0, ...vals));
+  const lab = v => v === 0 ? "0" : (v < 0 ? "\u2212" : "") + Math.abs(v).toLocaleString("en-US", {notation: Math.abs(v) >= 10000 ? "compact" : "standard", maximumFractionDigits: 2});
+  const L = 14 + 7 * Math.max(...tk.map(v => lab(v).length)), T = 18, B = 26, R = 12, lo = tk[0], hi = tk[tk.length - 1];
+  const y = v => T + (hi - v) / (hi - lo) * (h - T - B);
+  const s = S(box, "svg", {viewBox: `0 0 ${W} ${h}`, height: h, role: "img", "aria-label": label});
+  for (const v of tk) {
+    S(s, "line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? "var(--axis)" : "var(--grid)"});
+    S(s, "text", {x: L - 8, y: y(v) + 4, "text-anchor": "end"}, lab(v));
+  }
+  return {s, W, L, R, T, B, h, y};
+}
+/* pts: [{t, v, trade}]; a closed result only changes when a trade closes, so the line moves in steps */
+function stepChart(id, h, pts, col, label, tipFor) {
+  const f = frame($(id), h, pts.map(p => p.v), label), t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = t => f.L + (t - t0) / (t1 - t0 || 1) * (f.W - f.R - f.L);
+  let d = `M${x(t0)} ${f.y(pts[0].v)}`;
+  for (const p of pts.slice(1)) d += `H${x(p.t)}V${f.y(p.v)}`;
+  S(f.s, "path", {d: d + `V${f.y(0)}H${x(t0)}Z`, fill: col, opacity: .1});
+  S(f.s, "path", {d, fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"});
+  S(f.s, "text", {x: f.L, y: h - 6}, day(t0)); S(f.s, "text", {x: f.W - f.R, y: h - 6, "text-anchor": "end"}, day(t1));
+  const cross = S(f.s, "line", {y1: f.T, y2: h - f.B, stroke: "var(--ink2)", visibility: "hidden"});
+  const dot = S(f.s, "circle", {r: 4.5, fill: col, stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden"});
+  const hit = S(f.s, "rect", {x: f.L, y: 0, width: f.W - f.R - f.L, height: h, fill: "transparent", tabindex: 0, "aria-label": label + ". Use the arrow keys to read each trade."});
+  let at = pts.length - 1;
+  const show = () => {
+    const p = pts[at], b = f.s.getBoundingClientRect(), k = b.width / f.W;
+    for (const e of [cross, dot]) e.setAttribute("visibility", "visible");
+    cross.setAttribute("x1", x(p.t)); cross.setAttribute("x2", x(p.t)); dot.setAttribute("cx", x(p.t)); dot.setAttribute("cy", f.y(p.v));
+    tip(b.left + x(p.t) * k, b.top + f.y(p.v) * k, ...tipFor(p));
+  };
+  const off = () => { hide(); for (const e of [cross, dot]) e.setAttribute("visibility", "hidden"); };
+  hit.addEventListener("pointermove", e => {
+    const b = f.s.getBoundingClientRect(), px = (e.clientX - b.left) * f.W / b.width; at = 0;
+    pts.forEach((p, i) => { if (Math.abs(x(p.t) - px) <= Math.abs(x(pts[at].t) - px)) at = i; }); show();
+  });
+  hit.addEventListener("pointerleave", off); hit.addEventListener("blur", off); hit.addEventListener("focus", show);
+  hit.addEventListener("keydown", e => {
+    const m = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!m) return;
+    e.preventDefault(); at = Math.max(0, Math.min(pts.length - 1, at + m)); show();
+  });
+}
+function monthChart(trades) {
+  const by = {}; for (const t of trades) { const b = by[month(t.closed)] ??= {v: 0, n: 0}; b.v += t.net; b.n++; }
+  const keys = [], last = month(trades[trades.length - 1].closed);
+  for (let m = month(trades[0].closed); m <= last;) {  // months without trades still get a slot
+    keys.push(m); const [y, k] = m.split("-").map(Number); m = new Date(Date.UTC(y, k, 1)).toISOString().slice(0, 7);
+  }
+  const cut = Math.max(0, keys.length - 24), ks = keys.slice(cut);
+  $("mosub").textContent = `${D.currency}, by closing date` + (cut ? ", latest 24 months" : "");
+  const f = frame($("mo"), 210, ks.map(k => by[k]?.v ?? 0), "Result by month"), band = (f.W - f.R - f.L) / ks.length;
+  const w = Math.max(2, Math.min(24, band - 2)), every = Math.ceil(34 / band);
+  ks.forEach((k, i) => {
+    const b = by[k] ?? {v: 0, n: 0}, cx = f.L + band * (i + .5), y0 = f.y(0), y1 = f.y(b.v), r = Math.min(4, w / 2, Math.abs(y1 - y0)), q = b.v < 0 ? -r : r;
+    const bar = S(f.s, "path", {fill: color(b.v), d: `M${cx - w / 2} ${y0}V${y1 + q}Q${cx - w / 2} ${y1} ${cx - w / 2 + r} ${y1}H${cx + w / 2 - r}Q${cx + w / 2} ${y1} ${cx + w / 2} ${y1 + q}V${y0}Z`});
+    if ((ks.length - 1 - i) % every === 0) S(f.s, "text", {x: cx, y: f.h - 6, "text-anchor": "middle"}, monthName(k));
+    const hit = S(f.s, "rect", {x: f.L + band * i, y: 0, width: band, height: f.h, fill: "transparent", tabindex: 0, "aria-label": `${monthName(k, 1)}: ${money(b.v)}, ${b.n} trades`});
+    const show = () => { const g = hit.getBoundingClientRect(); bar.setAttribute("opacity", .75); tip(g.left + g.width / 2, g.top + y1, `${money(b.v)} ${D.currency}`, monthName(k, 1), `${b.n} trade${b.n === 1 ? "" : "s"}`); };
+    const off = () => { bar.removeAttribute("opacity"); hide(); };
+    for (const e of ["pointermove", "focus"]) hit.addEventListener(e, show);
+    for (const e of ["pointerleave", "blur"]) hit.addEventListener(e, off);
+  });
+}
+function table(id, heads, rows) {  // heads: [name, isNumber]; a cell {v, text} gets a colored dot
+  const th = el("tr"); heads.forEach(([n, num]) => { const c = el("th", n, num ? "n" : ""); c.scope = "col"; th.append(c); });
+  const head = el("thead"), body = el("tbody"); head.append(th);
+  for (const r of rows) {
+    const tr = el("tr");
+    r.forEach((c, i) => {
+      const td = el("td", null, heads[i][1] ? "n" : "");
+      if (c && typeof c === "object") { const d = el("span", null, "dot"); d.style.background = color(c.v); td.append(d, c.text); } else td.textContent = c;
+      tr.append(td);
+    });
+    body.append(tr);
+  }
+  $(id).replaceChildren(head, body);
+}
+function stats(ts) {
+  const wins = ts.filter(t => t.net > 0), losses = ts.filter(t => t.net < 0), sum = a => a.reduce((s, t) => s + t.net, 0);
+  const gain = sum(wins), loss = -sum(losses), rs = ts.filter(t => t.R != null);
+  let total = 0, peak = 0, maxDD = 0;
+  const start = Math.min(ts[0].opened, ts[0].closed), cum = [{t: start, v: 0}], dd = [{t: start, v: 0}];
+  for (const t of ts) {
+    total += t.net; peak = Math.max(peak, total); maxDD = Math.max(maxDD, peak - total);
+    cum.push({t: t.closed, v: total, trade: t}); dd.push({t: t.closed, v: Math.min(0, total - peak), trade: t});
+  }
+  const aw = wins.length ? gain / wins.length : null, al = losses.length ? loss / losses.length : null;
+  return {n: ts.length, wins: wins.length, losses: losses.length, net: total, aw, al, maxDD, cum, dd, pf: loss ? gain / loss : null,
+    avgR: rs.length ? rs.reduce((s, t) => s + t.R, 0) / rs.length : null, nR: rs.length, even: aw && al ? al / (aw + al) : null};
+}
+let limit = 50;
+const F = ["days", "source", "symbol"];
+function render() {
+  hide();
+  const src = $("source").value, sym = $("symbol").value, days = +$("days").value;
+  const scope = t => (!src || t.source === src) && (!sym || t.symbol === sym);
+  const ts = D.trades.filter(t => scope(t) && (!days || t.closed >= D.generated - days * 86400)), op = D.open.filter(scope);
+  $("results").hidden = $("tradecard").hidden = !ts.length; $("empty").hidden = !!ts.length;
+  $("empty").textContent = D.trades.length ? "No closed trades match these filters." : "No closed trades on this account yet. They appear here once a trade closes. Dry-run decisions are not trades.";
+  $("opencard").hidden = !op.length;
+  table("open", [["Symbol"], ["Direction"], ["Lots", 1], ["Opened"], ["Entry", 1], ["Price now", 1], ["Stop", 1], ["Floating " + D.currency, 1], ["Placed by"]],
+    op.map(p => [p.symbol, p.side === 1 ? "Buy" : "Sell", String(p.lots), stamp(p.opened), price(p.entry), price(p.price), p.stop ? price(p.stop) : "None", {v: p.net, text: money(p.net)}, p.source]));
+  if (!ts.length) return;
+  const s = stats(ts), pct = v => nf(v * 100, 0) + "%";
+  $("net").textContent = short(s.net);
+  $("count").textContent = `${D.currency} from ${s.n} closed trade${s.n === 1 ? "" : "s"}.` + (s.n < 100 ? " Under 100 trades, luck can explain a lot." : "");
+  $("tiles").replaceChildren(...[
+    ["Win rate", pct(s.wins / s.n), s.even == null ? `${s.wins} won, ${s.losses} lost` : `Needs ${pct(s.even)} to break even at this win and loss size`],
+    ["Average win", s.aw == null ? "\u2013" : short(s.aw), `${s.wins} trade${s.wins === 1 ? "" : "s"}`],
+    ["Average loss", s.al == null ? "\u2013" : short(-s.al), `${s.losses} trade${s.losses === 1 ? "" : "s"}`],
+    ["Profit factor", s.pf == null ? "\u2013" : nf(s.pf, 2), s.pf == null ? "No losing trades yet" : "Money won per 1 lost"],
+    ["Average R", s.avgR == null ? "\u2013" : sign(s.avgR) + nf(Math.abs(s.avgR), 2) + "R", s.nR < s.n ? `Stop known for ${s.nR} of ${s.n} trades` : "Result per 1 risked"],
+    ["Largest drawdown", short(-s.maxDD), "Biggest fall from a high point"]
+  ].map(([a, b, c]) => { const d = el("div"), v = el("dd", b, "v"); d.append(el("dt", a), v, el("dd", c, "sub")); return d; }));
+  $("cumsub").textContent = `${D.currency}, closed trades after costs`; $("ddsub").textContent = `${D.currency} below the previous high, closed trades only`;
+  const about = p => p.trade ? [`${p.trade.symbol} ${p.trade.side === 1 ? "buy" : "sell"}: ${money(p.trade.net)}`, stamp(p.t)] : ["Start", stamp(p.t)];
+  stepChart("cum", 260, s.cum, "var(--up)", "Running total", p => [`${money(p.v)} ${D.currency}`, ...about(p)]);
+  stepChart("dd", 210, s.dd, "var(--down)", "Drawdown", p => [`${money(p.v)} ${D.currency}`, ...about(p)]);
+  monthChart(ts);
+  const rows = ts.slice().reverse();
+  table("trades", [["Closed"], ["Symbol"], ["Direction"], ["Lots", 1], ["Entry", 1], ["Exit", 1], ["Costs", 1], ["Net " + D.currency, 1], ["R", 1], ["Closed by"], ["Placed by"]],
+    rows.slice(0, limit).map(t => [stamp(t.closed), t.symbol, t.side === 1 ? "Buy" : "Sell", String(t.lots), price(t.entry), price(t.exit), money(t.costs), {v: t.net, text: money(t.net)}, t.R == null ? "\u2013" : sign(t.R) + nf(Math.abs(t.R), 2), t.why, t.source]));
+  $("more").hidden = rows.length <= limit; $("more").textContent = `Show all ${rows.length} trades`;
+}
+const updated = new Date(D.generated * 1000).toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"});
+$("about").textContent = `${D.account} \u00b7 balance ${nf(D.balance, 2)} ${D.currency} \u00b7 updated ${updated}`;
+$("sample").hidden = !D.sample;
+for (const [id, key] of [["source", "source"], ["symbol", "symbol"]]) {
+  const all = [...new Set([...D.trades, ...D.open].map(t => t[key]))].sort();
+  $(id).replaceChildren(new Option(id === "source" ? "Everyone" : "All symbols", ""), ...all.map(v => new Option(v, v)));
+}
+const saved = new URLSearchParams(location.hash.slice(1));  // filters survive the --watch reload
+for (const id of F) {
+  if ([...$(id).options].some(o => o.value === saved.get(id))) $(id).value = saved.get(id);
+  $(id).addEventListener("change", () => { history.replaceState(null, "", "#" + new URLSearchParams(F.map(k => [k, $(k).value]))); limit = 50; render(); });
+}
+$("more").addEventListener("click", () => { limit = Infinity; render(); });
+let width = innerWidth; addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; render(); } });
+addEventListener("scroll", hide, {passive: true});
+render();
+if (D.refresh) setTimeout(() => location.reload(), D.refresh * 1000);
+</script>
+</body>
+</html>

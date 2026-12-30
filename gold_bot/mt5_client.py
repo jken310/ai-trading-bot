@@ -16,11 +16,11 @@ class MT5Client:
             raise SystemExit("MetaTrader5 package missing (Windows only): pip install MetaTrader5")
         self.cfg, self.symbol = cfg, cfg["symbol"]
 
-    def connect(self):
+    def connect(self, need_symbol=True):
         args = [self.cfg["terminal_path"]] if self.cfg.get("terminal_path") else []
         if not mt5.initialize(*args):
             raise RuntimeError(f"Could not reach MT5: {mt5.last_error()}. Open the terminal and log in first.")
-        if not mt5.symbol_select(self.symbol, True):
+        if need_symbol and not mt5.symbol_select(self.symbol, True):
             names = [x.name for x in (mt5.symbols_get() or []) if "XAU" in x.name.upper() or "GOLD" in x.name.upper()]
             raise RuntimeError(f"Symbol {self.symbol} not found. Gold-like symbols at this broker: {names[:15]}")
 
@@ -115,6 +115,21 @@ class MT5Client:
             streak += 1
         return {"pnl": sum(net), "entries": sum(d.entry == mt5.DEAL_ENTRY_IN for d in day), "consec_losses": streak,
                 "last_exit": max((d.time for d in day if d.entry != mt5.DEAL_ENTRY_IN), default=0)}
+
+    # ---- journal (read-only, whole account) ----
+    def journal(self):
+        """Returns (deals, stops, open_positions). stops maps a position id to the stop its opening order carried."""
+        start, end = dt.datetime(2000, 1, 1), dt.datetime.now() + dt.timedelta(days=2)
+        pos, deals, orders = mt5.positions_get(), mt5.history_deals_get(start, end), mt5.history_orders_get(start, end)
+        if pos is None or deals is None or orders is None:
+            raise RuntimeError(f"cannot read history: {mt5.last_error()}")
+        return deals, {o.ticket: o.sl for o in orders if o.sl}, pos
+
+    @staticmethod
+    def risk_of(symbol, side, lots, price, stop):
+        """Money lost if the stop is hit, at today's exchange rate. None when unknown or the stop locks in profit."""
+        x = mt5.order_calc_profit(mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL, symbol, lots, price, stop)
+        return -x if x is not None and x < 0 else None
 
     # ---- orders ----
     def _filling(self):
